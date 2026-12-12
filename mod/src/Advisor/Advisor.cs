@@ -2,11 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Godot;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.Saves;
+using MegaCrit.Sts2.Core.Helpers;
 using SpireAdvisor.Decisions;
 using SpireAdvisor.Game;
 using SpireAdvisor.Net;
@@ -213,6 +216,7 @@ public sealed class AdvisorLoop : IDisposable
         _settings.SelectModelRequested = RequestSelectModel;
         _settings.RefreshModelsRequested = () => RequestListModels(refresh: true);
         _hud.OpenSettings = () => _settings.Toggle();
+        _hud.ExportSnapshot = ExportOfflineSnapshot;
         _hud.DetailToggled = () => Render();
         _hud.CollapsedChanged = collapsed =>
         {
@@ -1038,6 +1042,53 @@ public sealed class AdvisorLoop : IDisposable
         _rfMismatchStreak = 0;
         _lastMismatchRf = 0;
         InputLog.Events.Clear();
+    }
+
+    private void ExportOfflineSnapshot()
+    {
+        string Message(string zh, string en) => Labels.Chinese ? zh : en;
+        try
+        {
+            ScanResult scan = _scanner.Scan();
+            if (scan.State != ScanState.Ask || scan.MapPeek ||
+                scan.Decision.Kind is not (DecisionKind.Reward or DecisionKind.CardReward))
+            {
+                _hud.SetSnapshotFeedback(Message("\u8bf7\u5728\u6218\u540e\u5956\u52b1\u9009\u62e9\u754c\u9762\u4fdd\u5b58", "Open a post-combat reward choice to capture"));
+                return;
+            }
+
+            Decision decision = scan.Decision;
+            byte[] obs = _frames.Encode(decision, _scanner.Episode, 0, 0);
+            string save = JsonSerializer.Serialize(
+                RunManager.Instance.ToSave(null),
+                JsonSerializationUtility.GetTypeInfo<SerializableRun>());
+            var snapshot = new JsonObject
+            {
+                ["format"] = "spire-advisor-offline-snapshot-v1",
+                ["game_version"] = "v0.115.0",
+                ["captured_at_utc"] = DateTime.UtcNow.ToString("O"),
+                ["mode"] = "verify_only",
+                ["save_json"] = save,
+                ["replay_actions"] = new JsonArray(),
+                ["expected_obs_hash"] = FrameSource.ContentHash(obs).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["expected_kind"] = (int)decision.Kind,
+                ["expected_n_actions"] = decision.Actions.Count,
+                ["obs_b64"] = Convert.ToBase64String(obs)
+            };
+            string dir = Path.Combine(Log.Dir, "offline-snapshots");
+            Directory.CreateDirectory(dir);
+            string file = Path.Combine(dir, $"reward-{DateTime.UtcNow:yyyyMMdd-HHmmssfff}-{Guid.NewGuid():N}.json");
+            string pending = file + ".tmp";
+            File.WriteAllText(pending, snapshot.ToJsonString());
+            File.Move(pending, file);
+            Log.Info("Offline snapshot exported: " + file);
+            _hud.SetSnapshotFeedback(Message("\u5df2\u4fdd\u5b58\u79bb\u7ebf\u5feb\u7167", "Offline snapshot saved"));
+        }
+        catch (Exception ex)
+        {
+            Log.Info("Offline snapshot failed: " + ex);
+            _hud.SetSnapshotFeedback(Message("\u5feb\u7167\u4fdd\u5b58\u5931\u8d25\uff0c\u8bf7\u770b\u65e5\u5fd7", "Snapshot failed; see advisor.log"));
+        }
     }
 
     private void Step(double nowMs)

@@ -67,6 +67,7 @@ public sealed class Hud : IDisposable
     private readonly Button _detailBtn;
     private readonly Button _collapseBtn;
     private readonly Button _settingsBtn;
+    private readonly Button _snapshotBtn;
     private readonly StyleBoxFlat _headerBtnNormal;
     private readonly StyleBoxFlat _headerBtnActive;
     private readonly Label _win;
@@ -109,6 +110,9 @@ public sealed class Hud : IDisposable
 
     /// <summary>Called when the user clicks the HUD header's Settings button.</summary>
     public Action? OpenSettings;
+    public Action? ExportSnapshot;
+
+    public void SetSnapshotFeedback(string text) => _snapshotBtn.TooltipText = text;
 
     /// <summary>Called when the user clicks the HUD header's Details button.</summary>
     public Action? DetailToggled;
@@ -199,6 +203,9 @@ public sealed class Hud : IDisposable
         _collapseBtn.Pressed += () => SetCollapsed(true, notify: true);
         _settingsBtn = MakeHeaderButton(head, "⚙");
         _settingsBtn.Pressed += () => OpenSettings?.Invoke();
+        _snapshotBtn = MakeHeaderButton(head, "Dump");
+        _snapshotBtn.Pressed += () => ExportSnapshot?.Invoke();
+        _snapshotBtn.TooltipText = "Save a local offline snapshot at a post-combat reward choice";
 
         // Dedicated full-width model row so trailing vXXXXXX step + protocol tag are never clipped.
         _model = MakeLabel(_expandedRoot, "", 12, Muted);
