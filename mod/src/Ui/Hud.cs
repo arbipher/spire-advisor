@@ -205,7 +205,7 @@ public sealed class Hud : IDisposable
         _settingsBtn.Pressed += () => OpenSettings?.Invoke();
         _snapshotBtn = MakeHeaderButton(head, "Dump");
         _snapshotBtn.Pressed += () => ExportSnapshot?.Invoke();
-        _snapshotBtn.TooltipText = "Save a local offline snapshot at a post-combat reward choice";
+        _snapshotBtn.TooltipText = "Save a local snapshot at the current decision";
 
         // Dedicated full-width model row so trailing vXXXXXX step + protocol tag are never clipped.
         _model = MakeLabel(_expandedRoot, "", 12, Muted);

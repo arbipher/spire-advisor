@@ -1050,18 +1050,27 @@ public sealed class AdvisorLoop : IDisposable
         try
         {
             ScanResult scan = _scanner.Scan();
-            if (scan.State != ScanState.Ask || scan.MapPeek ||
-                scan.Decision.Kind is not (DecisionKind.Reward or DecisionKind.CardReward))
+            if (scan.State != ScanState.Ask || scan.MapPeek)
             {
-                _hud.SetSnapshotFeedback(Message("\u8bf7\u5728\u6218\u540e\u5956\u52b1\u9009\u62e9\u754c\u9762\u4fdd\u5b58", "Open a post-combat reward choice to capture"));
+                _hud.SetSnapshotFeedback(Message("\u8bf7\u5728\u5355\u4eba\u5bf9\u5c40\u7684\u9009\u62e9\u754c\u9762\u4fdd\u5b58", "Wait for a single-player decision"));
                 return;
             }
 
             Decision decision = scan.Decision;
             byte[] obs = _frames.Encode(decision, _scanner.Episode, 0, 0);
-            string save = JsonSerializer.Serialize(
-                RunManager.Instance.ToSave(null),
-                JsonSerializationUtility.GetTypeInfo<SerializableRun>());
+            string? save = null;
+            string? saveError = null;
+            try
+            {
+                save = JsonSerializer.Serialize(
+                    RunManager.Instance.ToSave(null),
+                    JsonSerializationUtility.GetTypeInfo<SerializableRun>());
+            }
+            catch (Exception ex)
+            {
+                // Keep the public frame even if this decision has no serializable checkpoint.
+                saveError = ex.GetType().Name + ": " + ex.Message;
+            }
             var snapshot = new JsonObject
             {
                 ["format"] = "spire-advisor-offline-snapshot-v1",
@@ -1069,6 +1078,7 @@ public sealed class AdvisorLoop : IDisposable
                 ["captured_at_utc"] = DateTime.UtcNow.ToString("O"),
                 ["mode"] = "verify_only",
                 ["save_json"] = save,
+                ["save_error"] = saveError,
                 ["replay_actions"] = new JsonArray(),
                 ["expected_obs_hash"] = FrameSource.ContentHash(obs).ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["expected_kind"] = (int)decision.Kind,
@@ -1077,12 +1087,14 @@ public sealed class AdvisorLoop : IDisposable
             };
             string dir = Path.Combine(Log.Dir, "offline-snapshots");
             Directory.CreateDirectory(dir);
-            string file = Path.Combine(dir, $"reward-{DateTime.UtcNow:yyyyMMdd-HHmmssfff}-{Guid.NewGuid():N}.json");
+            string file = Path.Combine(dir, $"{decision.Kind}-{DateTime.UtcNow:yyyyMMdd-HHmmssfff}-{Guid.NewGuid():N}.json");
             string pending = file + ".tmp";
             File.WriteAllText(pending, snapshot.ToJsonString());
             File.Move(pending, file);
             Log.Info("Offline snapshot exported: " + file);
-            _hud.SetSnapshotFeedback(Message("\u5df2\u4fdd\u5b58\u79bb\u7ebf\u5feb\u7167", "Offline snapshot saved"));
+            _hud.SetSnapshotFeedback(save != null
+                ? Message("\u5df2\u4fdd\u5b58\u79bb\u7ebf\u5feb\u7167", "Offline snapshot saved")
+                : Message("\u4ec5\u4fdd\u5b58\u89c2\u6d4b\uff0c\u65e0\u6cd5\u5bfc\u51fa\u5b58\u6863", "Observation saved; no restorable checkpoint"));
         }
         catch (Exception ex)
         {

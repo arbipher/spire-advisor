@@ -19,6 +19,8 @@ def main():
     item = json.loads(args.snapshot.read_text(encoding='utf-8-sig'))
     if item.get('format') != 'spire-advisor-offline-snapshot-v1':
         parser.error('unsupported snapshot format')
+    if not item.get('save_json') or item['save_json'] == 'null':
+        raise SystemExit('observation only: no restorable checkpoint was captured')
     request = {key: item[key] for key in (
         'save_json', 'replay_actions', 'expected_obs_hash',
         'expected_kind', 'expected_n_actions')}
