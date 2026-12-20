@@ -4,20 +4,27 @@
 
 启用后，在支持的单人开局事件和战后选牌界面，可以预览**选后胜率**（模型估计），或点 **Simulate** 单独试跑一个选项。模拟不替你做选择，也不改存档。**如果 SpireHost 没装、装不上或启动失败，mod 会隐藏这些新增功能，动作推荐、高亮和当前胜率照原版运行。**
 
-### 给安装助手的 Prompt（可直接复制）
+### 给安装助手的 Prompt（首次安装，可直接复制）
 
 ~~~text
-请在 Windows 上安装 https://github.com/arbipher/spire-advisor 的
-experiment/offline-snapshot 分支，目标是启用选后胜率和离线模拟。
-如果 SpireHost 装不上或启动失败，继续完成基础安装，确认原版顾问功能可用。
+我在 Windows 上，只有 Steam 游戏，没装过 SpireAdvisor、模型权重或 SpireHost。
+请从 https://github.com/arbipher/spire-advisor 的 experiment/offline-snapshot
+分支开始，目标是启用选后胜率和离线模拟。不需要先安装上游 mod。
+本分支不提供兼容的 Host 补丁。若没有兼容构建、装不上或启动失败，仍完成基础
+安装，确认原版顾问功能可用，并说明实验功能缺少什么。不要上传本地快照或存档。
 
-1. 从游戏目录的 release_info.json 确认《杀戮尖塔 2》是
-   v0.115.0（Steam public-beta）。版本不对就告诉我，不要擅自切换版本。
-2. 按 mod/refs/README.md 用本机游戏文件准备引用，用 .NET 9 SDK 运行
-   scripts/build_mod.ps1 构建。成功后关闭游戏，确认没有同时启用的 Workshop 版，
-   再用 -NoBuild -Install 安装。保留存档和模型权重。
-3. 按 OFFLINE-SNAPSHOT.md 配置兼容的 SpireHost，通过启动检查后，在单人开局事件
-   或战后选牌界面验证选后胜率和 Simulate。
+1. 在游戏目录的 release_info.json 确认《杀戮尖塔 2》是 v0.115.0（Steam
+   public-beta）。不符就告诉我，不要擅自切换版本。从以下官方发布页下载想玩
+   角色的 EMA .pt 权重（先下载一个即可）：
+   https://github.com/YuuLuo/spirenet/releases/tag/v2.2
+   将 .pt 文件放进 %LOCALAPPDATA%\SpireAdvisor\models\，目录不存在就创建。
+2. 按 mod/refs/README.md 从本机游戏准备引用，用 Windows .NET 9 SDK 运行
+   scripts/build_mod.ps1 构建 fork。构建成功后关闭游戏，用 -NoBuild -Install
+   安装。启动游戏并启用 mod；等自带的本地推理服务首次初始化完成，用对应角色
+   开一局，确认模型已加载、HUD 有动作推荐，再继续。
+3. 按 OFFLINE-SNAPSHOT.md 在 WSL Ubuntu 配置兼容的 SpireHost，并让实验功能
+   使用同一个角色的 .pt 权重。启动检查通过后，在单人开局事件或战后选牌界面
+   验证选后胜率和 Simulate。
 ~~~
 
 ---
