@@ -55,3 +55,13 @@ The worker starts a hidden process. For a card reward, the mod copies a matching
 ### Automatic choice preview
 
 On a supported opening event or post-combat card picker, the mod sends a temporary snapshot to the local worker once per stable decision. Each legal candidate is restored independently and run to the next exposed decision. Both the game-control overlays and the mod rows keep the original policy probability, followed by the same after-choice win estimate when available. The original row filtering, highlights and current-state P(Win) are unchanged. This change does not alter policy rankings or replace predictions with rollout results. Late results are discarded after the decision changes, and mismatching snapshots leave the estimate blank. The preview does not run a full episode or change the current game choice.
+
+## macOS 移植验证
+
+macOS 可安装 .NET 9，但 [上游 SpireHost 的构建说明](https://github.com/YuuLuo/spirenet/blob/192d5c6/host/README.md#build) 只记录了 Windows 和 Linux，要求 v0.114.0 的游戏程序集和资源。本 fork 的游戏端面向 v0.115.0，且离线 worker 目前固定通过 wsl.exe -d Ubuntu 启动；更换命令本身不等于支持 Mac。
+
+以后验证 Mac 原生支持时：
+
+1. 先在目标架构（Apple Silicon 或 Intel）上原生启动兼容的 SpireHost，核对其游戏程序集、资源和版本，并验证 event_step、event_run 及所需的战后选牌恢复协议。
+2. 把固定的 WSL 启动命令拆成按平台选择的命令：Windows 保持现状，macOS 用本机 .NET、Host 和 Python worker。未配置或启动失败时只回退到基础顾问。
+3. 用真实的开局事件和战后选牌各验证一次：恢复观测严格对齐、能显示选后胜率和 Simulate、不会写入原局。另测移除 Host 后基础 HUD、推荐与高亮仍正常。进程启动检查通过不算完成。
