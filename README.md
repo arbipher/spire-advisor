@@ -4,25 +4,23 @@
 - **兼容**：Windows 版《杀戮尖塔 2》**v0.115.0（Steam public-beta）**，源码构建需要 .NET 9 SDK 和[本地游戏引用文件](mod/refs/README.md)。
 - **SpireHost 可选**：没有兼容 Host 或启动失败时，保留原版顾问功能，不显示实验功能。兼容的 Host 补丁不随本分支发布；已有兼容 Host 可按[配置说明](OFFLINE-SNAPSHOT.md)启用。快照只留本地。
 
-### Copy/paste prompt for an installation agent
+### 给安装助手的 Prompt（可直接复制）
 
 ~~~text
-Install the Windows SpireAdvisor fork from https://github.com/arbipher/spire-advisor,
-branch experiment/offline-snapshot. Verify that my legal Steam copy is exactly
-Slay the Spire 2 v0.115.0 (public-beta) via release_info.json. If the version does
-not match or is unavailable, stop and tell me; do not switch versions silently.
-Install or locate the .NET 9 SDK. Follow mod/refs/README.md using my local game files;
-do not download game DLLs from unofficial sources or upload them. Close the game
-before installing and check for a conflicting Workshop copy. Build with
-scripts/build_mod.ps1 without -Install first, then use -NoBuild -Install only after
-the build succeeds. Preserve saves and existing model weights. Follow the upstream
-model/server instructions and verify that the normal HUD and recommendations work.
+请在 Windows 上安装 SpireAdvisor fork：
+https://github.com/arbipher/spire-advisor
+使用 experiment/offline-snapshot 分支，不要用 main。
 
-Do not install SpireHost unless I explicitly request experimental features.
-If I request them and provide a compatible Host build, follow OFFLINE-SNAPSHOT.md
-and run its probe before enabling the features. If that fails, leave standard
-Advisor working and report the missing requirement. Do not upload snapshots,
-logs, model weights, settings, or saves.
+1. 在 Steam 游戏目录的 release_info.json 里确认《杀戮尖塔 2》是
+   v0.115.0（public-beta）。版本不符就先停下告诉我，不要擅自切换版本。
+2. 使用 .NET 9 SDK，按 mod/refs/README.md 从本机游戏准备编译引用。
+   不要从非官方来源下载游戏 DLL，也不要上传本地游戏文件。
+3. 先运行 scripts/build_mod.ps1，不加安装参数。构建成功后，关闭游戏，
+   确认没有同时启用的 Workshop 版，再用 -NoBuild -Install 安装。
+   保留存档和现有权重，按原版说明配置模型和推理服务，验证 HUD 和动作推荐。
+4. 默认不装 SpireHost。只有我要求实验功能且提供兼容 Host 时，才按
+   OFFLINE-SNAPSHOT.md 配置并运行启动检查。检查失败就保留原版功能，
+   告诉我缺什么。不要上传快照、日志、权重、配置或存档。
 ~~~
 
 ---
