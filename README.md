@@ -1,26 +1,26 @@
-## 本分支：离线选择实验
+## 本分支：选后胜率与离线模拟
 
-- **新增**：单人开局事件和战后选牌可预览选后胜率，或用 **Simulate** 模拟后续。胜率是模型估计，不是实测；模拟不替你做选择，也不改存档。
-- **兼容**：Windows 版《杀戮尖塔 2》**v0.115.0（Steam public-beta）**，源码构建需要 .NET 9 SDK 和[本地游戏引用文件](mod/refs/README.md)。
-- **SpireHost 可选**：没有兼容 Host 或启动失败时，保留原版顾问功能，不显示实验功能。兼容的 Host 补丁不随本分支发布；已有兼容 Host 可按[配置说明](OFFLINE-SNAPSHOT.md)启用。快照只留本地。
+这个 fork 是为了让你在做选择前，看到选完之后可能怎么样。启用新功能需要安装并配置 [SpireNet 的 SpireHost](https://github.com/YuuLuo/spirenet/tree/main/host)，并通过[启动检查](OFFLINE-SNAPSHOT.md)。本分支不附带兼容的 Host 补丁；普通 Host 若不支持分支模拟协议，不能直接替用。游戏版本为 Windows《杀戮尖塔 2》**v0.115.0（Steam public-beta）**。
+
+启用后，在支持的单人开局事件和战后选牌界面，可以预览**选后胜率**（模型估计），或点 **Simulate** 单独试跑一个选项。模拟不替你做选择，也不改存档。**如果 SpireHost 没装、装不上或启动失败，mod 会隐藏这些新增功能，动作推荐、高亮和当前胜率照原版运行。**
 
 ### 给安装助手的 Prompt（可直接复制）
 
 ~~~text
-请在 Windows 上安装 SpireAdvisor fork：
-https://github.com/arbipher/spire-advisor
-使用 experiment/offline-snapshot 分支，不要用 main。
+请在 Windows 上安装 https://github.com/arbipher/spire-advisor 的
+experiment/offline-snapshot 分支，目标是启用选后胜率和离线模拟。
 
-1. 在 Steam 游戏目录的 release_info.json 里确认《杀戮尖塔 2》是
-   v0.115.0（public-beta）。版本不符就先停下告诉我，不要擅自切换版本。
-2. 使用 .NET 9 SDK，按 mod/refs/README.md 从本机游戏准备编译引用。
-   不要从非官方来源下载游戏 DLL，也不要上传本地游戏文件。
-3. 先运行 scripts/build_mod.ps1，不加安装参数。构建成功后，关闭游戏，
-   确认没有同时启用的 Workshop 版，再用 -NoBuild -Install 安装。
-   保留存档和现有权重，按原版说明配置模型和推理服务，验证 HUD 和动作推荐。
-4. 默认不装 SpireHost。只有我要求实验功能且提供兼容 Host 时，才按
-   OFFLINE-SNAPSHOT.md 配置并运行启动检查。检查失败就保留原版功能，
-   告诉我缺什么。不要上传快照、日志、权重、配置或存档。
+1. 从游戏目录的 release_info.json 确认《杀戮尖塔 2》是
+   v0.115.0（Steam public-beta）。版本不对就告诉我，不要擅自切换版本。
+2. 按 mod/refs/README.md 用本机游戏文件准备引用，用 .NET 9 SDK 运行
+   scripts/build_mod.ps1 构建。成功后关闭游戏，确认没有同时启用的 Workshop 版，
+   再用 -NoBuild -Install 安装。保留存档和模型权重。
+3. 按 OFFLINE-SNAPSHOT.md 安装并配置 SpireNet 的兼容 SpireHost，运行启动检查。
+   本 fork 不提供 Host 补丁；如果可用构建不支持所需协议，说明缺什么，
+   不要把普通 Host 当成兼容版本。检查通过后，在单人开局事件或战后选牌界面
+   验证选后胜率和 Simulate。快照、日志、权重、配置和存档不要上传。
+4. 如果 SpireHost 装不上或启动失败，仍完成 mod 的基础安装，并验证原版的
+   动作推荐、高亮和当前胜率可用，同时确认实验功能不显示。
 ~~~
 
 ---
