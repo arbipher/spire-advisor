@@ -9,18 +9,15 @@
 ~~~text
 请在 Windows 上安装 https://github.com/arbipher/spire-advisor 的
 experiment/offline-snapshot 分支，目标是启用选后胜率和离线模拟。
+如果 SpireHost 装不上或启动失败，继续完成基础安装，确认原版顾问功能可用。
 
 1. 从游戏目录的 release_info.json 确认《杀戮尖塔 2》是
    v0.115.0（Steam public-beta）。版本不对就告诉我，不要擅自切换版本。
 2. 按 mod/refs/README.md 用本机游戏文件准备引用，用 .NET 9 SDK 运行
    scripts/build_mod.ps1 构建。成功后关闭游戏，确认没有同时启用的 Workshop 版，
    再用 -NoBuild -Install 安装。保留存档和模型权重。
-3. 按 OFFLINE-SNAPSHOT.md 安装并配置 SpireNet 的兼容 SpireHost，运行启动检查。
-   本 fork 不提供 Host 补丁；如果可用构建不支持所需协议，说明缺什么，
-   不要把普通 Host 当成兼容版本。检查通过后，在单人开局事件或战后选牌界面
-   验证选后胜率和 Simulate。快照、日志、权重、配置和存档不要上传。
-4. 如果 SpireHost 装不上或启动失败，仍完成 mod 的基础安装，并验证原版的
-   动作推荐、高亮和当前胜率可用，同时确认实验功能不显示。
+3. 按 OFFLINE-SNAPSHOT.md 配置兼容的 SpireHost，通过启动检查后，在单人开局事件
+   或战后选牌界面验证选后胜率和 Simulate。
 ~~~
 
 ---
