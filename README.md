@@ -1,12 +1,8 @@
-## This fork: offline choices (experimental)
+## 本分支：离线选择实验
 
-This branch adds private decision snapshots and, for supported single-player opening events and post-combat card picks, two optional features: **after-choice P(Win)** and **Simulate**. P(Win) is the existing model's estimate on the next decision restored by SpireHost, not an observed win rate. Simulate rolls a branch forward separately and never clicks the real option or writes back to the live run. The experiment uses local run snapshots, not only the public screen; use it only in single-player and keep snapshots private. Normal policy probabilities, Top-N/Top-P, highlights and current-state P(Win) remain in place. Without a usable SpireHost, the experimental controls and previews stay hidden; the ordinary local inference server and model are still required.
-
-### Windows installation
-
-1. Use Steam **Slay the Spire 2 v0.115.0** (the **public-beta** build for this version, not just whatever happens to be current on that branch). Verify the installed version in the game directory's release_info.json. See the [official patch notes](https://store.steampowered.com/news/app/2868840/view/737064457493021249). If the exact game build is unavailable, stop rather than installing against a different version.
-2. Check out **experiment/offline-snapshot** from this fork. Install the **.NET 9 SDK** and follow [mod/refs](mod/refs/README.md) to generate the compile-time references from your own game install. Run **scripts/build_mod.ps1** first without switches to build/package, then with **-NoBuild -Install** to install the fork. Disable a duplicate Workshop copy before running the fork. See the upstream instructions below for compatible model weights and the standard inference server.
-3. **Optional:** the experimental features require a separate [SpireNet SpireHost](https://github.com/YuuLuo/spirenet/tree/main/host), a Windows Python environment with the server requirements, and WSL Ubuntu with .NET 9. SpireHost must support the experimental **event_step**, **event_run** and card-reward restoration protocol; a stock or mismatched Host is not a substitute. The compatible Host used during development contains local changes not shipped in this branch. If you do not already have a compatible Host, install in standard Advisor mode. See [OFFLINE-SNAPSHOT.md](OFFLINE-SNAPSHOT.md) for the optional configuration and exact-alignment policy.
+- **新增**：单人开局事件和战后选牌可预览选后胜率，或用 **Simulate** 模拟后续。胜率是模型估计，不是实测；模拟不替你做选择，也不改存档。
+- **兼容**：Windows 版《杀戮尖塔 2》**v0.115.0（Steam public-beta）**，源码构建需要 .NET 9 SDK 和[本地游戏引用文件](mod/refs/README.md)。
+- **SpireHost 可选**：没有兼容 Host 或启动失败时，保留原版顾问功能，不显示实验功能。兼容的 Host 补丁不随本分支发布；已有兼容 Host 可按[配置说明](OFFLINE-SNAPSHOT.md)启用。快照只留本地。
 
 ### Copy/paste prompt for an installation agent
 
