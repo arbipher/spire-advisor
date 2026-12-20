@@ -1,3 +1,36 @@
+## This fork: offline choices (experimental)
+
+This branch adds private decision snapshots and, for supported single-player opening events and post-combat card picks, two optional features: **after-choice P(Win)** and **Simulate**. P(Win) is the existing model's estimate on the next decision restored by SpireHost, not an observed win rate. Simulate rolls a branch forward separately and never clicks the real option or writes back to the live run. The experiment uses local run snapshots, not only the public screen; use it only in single-player and keep snapshots private. Normal policy probabilities, Top-N/Top-P, highlights and current-state P(Win) remain in place. Without a usable SpireHost, the experimental controls and previews stay hidden; the ordinary local inference server and model are still required.
+
+### Windows installation
+
+1. Use Steam **Slay the Spire 2 v0.115.0** (the **public-beta** build for this version, not just whatever happens to be current on that branch). Verify the installed version in the game directory's release_info.json. See the [official patch notes](https://store.steampowered.com/news/app/2868840/view/737064457493021249). If the exact game build is unavailable, stop rather than installing against a different version.
+2. Check out **experiment/offline-snapshot** from this fork. Install the **.NET 9 SDK** and follow [mod/refs](mod/refs/README.md) to generate the compile-time references from your own game install. Run **scripts/build_mod.ps1** first without switches to build/package, then with **-NoBuild -Install** to install the fork. Disable a duplicate Workshop copy before running the fork. See the upstream instructions below for compatible model weights and the standard inference server.
+3. **Optional:** the experimental features require a separate [SpireNet SpireHost](https://github.com/YuuLuo/spirenet/tree/main/host), a Windows Python environment with the server requirements, and WSL Ubuntu with .NET 9. SpireHost must support the experimental **event_step**, **event_run** and card-reward restoration protocol; a stock or mismatched Host is not a substitute. The compatible Host used during development contains local changes not shipped in this branch. If you do not already have a compatible Host, install in standard Advisor mode. See [OFFLINE-SNAPSHOT.md](OFFLINE-SNAPSHOT.md) for the optional configuration and exact-alignment policy.
+
+### Copy/paste prompt for an installation agent
+
+~~~text
+Install the Windows SpireAdvisor fork from https://github.com/arbipher/spire-advisor,
+branch experiment/offline-snapshot. Verify that my legal Steam copy is exactly
+Slay the Spire 2 v0.115.0 (public-beta) via release_info.json. If the version does
+not match or is unavailable, stop and tell me; do not switch versions silently.
+Install or locate the .NET 9 SDK. Follow mod/refs/README.md using my local game files;
+do not download game DLLs from unofficial sources or upload them. Close the game
+before installing and check for a conflicting Workshop copy. Build with
+scripts/build_mod.ps1 without -Install first, then use -NoBuild -Install only after
+the build succeeds. Preserve saves and existing model weights. Follow the upstream
+model/server instructions and verify that the normal HUD and recommendations work.
+
+Do not install SpireHost unless I explicitly request experimental features.
+If I request them and provide a compatible Host build, follow OFFLINE-SNAPSHOT.md
+and run its probe before enabling the features. If that fails, leave standard
+Advisor working and report the missing requirement. Do not upload snapshots,
+logs, model weights, settings, or saves.
+~~~
+
+---
+
 # SpireAdvisor — Slay the Spire 2 AI Advisor & Auto-Play Mod
 
 > **中文简介**：《杀戮尖塔2》（v0.115.0）游戏内实时 AI 决策顾问与可观赏自动爬塔 Mod（**v1.9.0**）。内置零 Python 自动引导本地推理服务（国内多镜像自动测速与防龟速下载），完整支持最新 `Calc6r6`（`reset_flags=268434203`，34 表，100% 动态兼容 `Calc6r4`）、全 6 角色 1207 专精控制架构（v2.2）与恐惧模式（Dread）开源 [SpireNet](https://github.com/YuuLuo/spirenet) 强化学习模型，支持标准/恐惧模式感知自动选模、恐惧模式结算自动重开、F11 自定义速度模板、单语言界面切换、掌机可点击折叠 HUD 与实时缩放，实时展示动作概率、胜率 P(Win)、顶栏实时胜率、局面估值 V 与游戏画面 Top-K 高亮框，支持单步辅助点击（F9）与可观赏自动爬塔（F10）。默认只读、不改游戏规则与存档。

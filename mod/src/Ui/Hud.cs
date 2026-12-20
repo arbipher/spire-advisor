@@ -10,6 +10,7 @@ public struct HudRow
     public string Text;
     public double Prob;
     public double DeltaLogit;
+    public string? WinPreview;
     public bool Banned;
     public bool Best;
     public bool Pending;
@@ -68,6 +69,8 @@ public sealed class Hud : IDisposable
     private readonly Button _collapseBtn;
     private readonly Button _settingsBtn;
     private readonly Button _snapshotBtn;
+    private readonly Label _snapshotFeedback;
+    private readonly Timer _snapshotFeedbackTimer;
     private readonly StyleBoxFlat _headerBtnNormal;
     private readonly StyleBoxFlat _headerBtnActive;
     private readonly Label _win;
@@ -111,8 +114,13 @@ public sealed class Hud : IDisposable
     /// <summary>Called when the user clicks the HUD header's Settings button.</summary>
     public Action? OpenSettings;
     public Action? ExportSnapshot;
-
-    public void SetSnapshotFeedback(string text) => _snapshotBtn.TooltipText = text;
+    public void SetSnapshotFeedback(string text)
+    {
+        _snapshotBtn.TooltipText = text;
+        _snapshotFeedback.Text = text;
+        _snapshotFeedback.Show();
+        _snapshotFeedbackTimer.Start();
+    }
 
     /// <summary>Called when the user clicks the HUD header's Details button.</summary>
     public Action? DetailToggled;
@@ -206,6 +214,13 @@ public sealed class Hud : IDisposable
         _snapshotBtn = MakeHeaderButton(head, "Dump");
         _snapshotBtn.Pressed += () => ExportSnapshot?.Invoke();
         _snapshotBtn.TooltipText = "Save a local snapshot at the current decision";
+        _snapshotBtn.Hide();
+        _snapshotFeedback = MakeLabel(_expandedRoot, "", 13, Cream, bold: true);
+        _snapshotFeedback.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _snapshotFeedback.Hide();
+        _snapshotFeedbackTimer = new Timer { WaitTime = 3, OneShot = true };
+        _snapshotFeedbackTimer.Timeout += () => _snapshotFeedback.Hide();
+        _expandedRoot.AddChild(_snapshotFeedbackTimer);
 
         // Dedicated full-width model row so trailing vXXXXXX step + protocol tag are never clipped.
         _model = MakeLabel(_expandedRoot, "", 12, Muted);
@@ -703,6 +718,12 @@ public sealed class Hud : IDisposable
         _miniWin.AddThemeColorOverride("font_color", _lastPwin.HasValue ? WinColor(_lastPwin.Value) : Muted);
     }
 
+    public void SetSnapshotAvailable(bool available)
+    {
+        _snapshotBtn.Visible = available;
+        if (!available) _snapshotFeedback.Hide();
+    }
+
     public void SetMetrics(double? pwin, double? value, double? hp, double? floors, double? ms)
     {
         bool zh = SpireAdvisor.Decisions.Labels.Chinese;
@@ -756,6 +777,8 @@ public sealed class Hud : IDisposable
         r.Fill.Size = new Vector2(Math.Max(w, (!row.Pending && row.Prob > 0) ? 2 * _scale : 0), 10 * _scale);
         r.Fill.Color = row.Best ? (Entry.IsBetaVersion ? BarBestBeta : BarBest) : BarFill;
         r.Pct.Text = row.Pending ? "…" : row.Banned ? "—" : (row.Prob * 100).ToString(row.Prob >= 0.995 ? "0" : row.Prob >= 0.1 ? "0.0" : "0.00") + "%";
+        if (row.WinPreview != null)
+            r.Pct.Text += "  |  " + row.WinPreview;
         r.Pct.AddThemeColorOverride("font_color", row.Pending ? Muted : row.Best ? accent : Cream);
         r.Delta.Visible = Detailed;
         r.Delta.Text = row.Pending ? "…" : row.Banned ? "ban" : "Δ" + row.DeltaLogit.ToString("0.00");

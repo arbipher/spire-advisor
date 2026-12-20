@@ -34,6 +34,7 @@ public sealed class AdvisorLoop : IDisposable
     private readonly ManagedServer? _server;
     private Hud _hud = null!;
     private readonly TopBarWinRate _topBarWinRate;
+    private readonly SimulationOverlay _simulationOverlay;
     private SettingsPanel _settings = null!;
     private Highlighter _marks = null!;
     private bool _pendingUiRebuild;
@@ -146,6 +147,7 @@ public sealed class AdvisorLoop : IDisposable
         _autoplayKey = ParseKeyOrDefault(cfg.AutoplayKey, Key.F10);
         _settingsKey = ParseKeyOrDefault(cfg.SettingsKey, Key.F11);
         _topBarWinRate = new TopBarWinRate(cfg.ShowTopbarWinrate);
+        _simulationOverlay = new SimulationOverlay(_root, StartOfflineChoice);
         _autoPlay.OnAutoPaused = msg =>
         {
             _autoPlayWarning = msg;
@@ -217,6 +219,7 @@ public sealed class AdvisorLoop : IDisposable
         _settings.RefreshModelsRequested = () => RequestListModels(refresh: true);
         _hud.OpenSettings = () => _settings.Toggle();
         _hud.ExportSnapshot = ExportOfflineSnapshot;
+        _hud.SetSnapshotAvailable(OfflineHostReady);
         _hud.DetailToggled = () => Render();
         _hud.CollapsedChanged = collapsed =>
         {
@@ -298,6 +301,7 @@ public sealed class AdvisorLoop : IDisposable
         try { _hud.Dispose(); } catch { }
         try { _marks.Dispose(); } catch { }
         try { _topBarWinRate.Dispose(); } catch { }
+        try { _simulationOverlay.Dispose(); } catch { }
         try { _client.Dispose(); } catch { }
     }
 
@@ -371,6 +375,9 @@ public sealed class AdvisorLoop : IDisposable
             }
             _lastFrameMs = now;
             _settings.Tick(now);
+            bool solo = IsInSoloRun();
+            TickOfflineSimulation(solo, now);
+            TickWinPreview(solo, now);
             bool mismatchPaused = _autoPlay.Enabled && IsSevereCharacterMismatch();
             if (mismatchPaused != _autoPlayMismatchPaused)
             {
@@ -1044,6 +1051,359 @@ public sealed class AdvisorLoop : IDisposable
         InputLog.Events.Clear();
     }
 
+    private sealed class OfflineBranch
+    {
+        public readonly long Serial;
+        public readonly int Action;
+        public readonly string Choice;
+        public readonly string Context;
+        public volatile OfflineSimulation.Progress? Progress;
+        public System.Threading.Tasks.Task<JsonObject>? Task;
+        public string? Outcome;
+        public string? Details;
+
+        public OfflineBranch(long serial, int action, string choice, string context)
+        {
+            Serial = serial;
+            Action = action;
+            Choice = choice;
+            Context = context;
+        }
+    }
+
+    private readonly List<OfflineBranch> _offlineBranches = new();
+    private readonly List<UiTarget> _offlineTargets = new();
+    private readonly List<SimulationOverlay.Anchor> _offlineAnchors = new();
+    private readonly List<SimulationOverlay.Row> _offlineRows = new();
+    private double _nextOfflineRefresh;
+    private long _offlineAnchorSerial = -1;
+    private RunState? _offlineRun;
+
+    private long _previewSeenSerial = -1;
+    private long _previewRequestedSerial = -1;
+    private long _previewResultSerial = -1;
+    private double _previewAfterMs;
+    private System.Threading.Tasks.Task<JsonObject>? _previewJob;
+    private readonly Dictionary<int, string> _previewText = new();
+    private System.Threading.Tasks.Task<bool>? _offlineProbe;
+    private bool OfflineHostReady => _offlineProbe is { IsCompletedSuccessfully: true } && _offlineProbe.Result;
+    private long _offlineModelSerial = -1;
+    private bool _offlineModelReady;
+
+    private IReadOnlyDictionary<int, string>? ActivePreview =>
+        OfflineHostReady && _shownState == ScanState.Ask && !_shownMapPeek && _serial == _previewResultSerial
+            ? _previewText : null;
+
+    private bool OfflineChoiceReady(RunState? run)
+    {
+        if (!OfflineHostReady || _shownState != ScanState.Ask || _shownMapPeek
+            || !CanSimulate(_shownKind, run)) return false;
+        if (_offlineModelSerial != _serial)
+        {
+            _offlineModelSerial = _serial;
+            _offlineModelReady = OfflineSimulation.HasModel(Labels.NormalizeCharacterId(run!.Players[0].Character.Id.Entry));
+        }
+        return _offlineModelReady;
+    }
+
+    private void RecheckOfflineHost()
+    {
+        _offlineModelSerial = -1;
+        _previewResultSerial = -1;
+        _offlineProbe = OfflineSimulation.Probe();
+        _lastMarked = -1;
+        Render();
+    }
+
+    private static bool CanSimulate(DecisionKind kind, RunState? run)
+    {
+        if (run == null || run.Players.Count != 1) return false;
+        return (kind == DecisionKind.Event && run.CurrentActIndex == 0 && run.TotalFloor <= 1)
+            || (kind == DecisionKind.CardReward && run.CurrentRoom is MegaCrit.Sts2.Core.Rooms.CombatRoom);
+    }
+
+    private static string SimText(string zh, string en) => Labels.Chinese ? zh : en;
+
+    private void SyncOfflineRun(RunState? run)
+    {
+        if (ReferenceEquals(_offlineRun, run)) return;
+        _offlineRun = run;
+        foreach (OfflineBranch branch in _offlineBranches)
+        {
+            // Detached jobs retain on-disk results, but must not repopulate a later run's panel.
+            if (branch.Task != null)
+                _ = branch.Task.ContinueWith(task => Log.Warn("Detached offline simulation failed: " + task.Exception),
+                    System.Threading.CancellationToken.None,
+                    System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted,
+                    System.Threading.Tasks.TaskScheduler.Default);
+        }
+        _offlineBranches.Clear();
+        _offlineAnchors.Clear();
+        _offlineRows.Clear();
+        _simulationOverlay.SetRows(_offlineRows);
+        _simulationOverlay.SetChoices(-1, _offlineAnchors);
+        _simulationOverlay.HideChoices();
+        _offlineAnchorSerial = -1;
+        _nextOfflineRefresh = 0;
+    }
+
+    private void StartOfflineChoice(long serial, int index)
+    {
+        if (serial != _serial || _settings.Visible || !IsInSoloRun()) return;
+        var runAtClick = RunManager.Instance?.DebugOnlyGetState();
+        // A stale button from the previous run must never schedule work in a new run.
+        if (!ReferenceEquals(runAtClick, _offlineRun) || !OfflineChoiceReady(runAtClick)) return;
+        foreach (OfflineBranch branch in _offlineBranches)
+            if (branch.Serial == serial && branch.Action == index && branch.Task != null)
+                return;
+        try
+        {
+            ScanResult scan = _scanner.Scan();
+            Decision d = scan.Decision;
+            RunManager? rm = RunManager.Instance;
+            RunState? run = rm?.DebugOnlyGetState();
+            if (rm == null || !ReferenceEquals(run, runAtClick) || scan.State != ScanState.Ask
+                || scan.MapPeek || !CanSimulate(d.Kind, run)
+                || (uint)index >= (uint)d.Actions.Count
+                || d.Actions[index].Verb is not (Verb.ChooseOption or Verb.PickOfferCard))
+                throw new InvalidOperationException("No matching supported choice is open");
+
+            byte[] obs = _frames.Encode(d, _scanner.Episode, 0, 0);
+            ulong hash = FrameSource.ContentHash(obs);
+            if (hash == 0 || hash != _lastHash)
+                throw new InvalidOperationException("The game decision changed; try the new choice");
+
+            // A completed combat room is serialized as pre-finished rather than replaying the fight.
+            var finishedRoom = d.Kind == DecisionKind.CardReward ? run!.CurrentRoom : null;
+            string save = JsonSerializer.Serialize(rm.ToSave(finishedRoom),
+                JsonSerializationUtility.GetTypeInfo<SerializableRun>());
+            if (save == "null") throw new InvalidOperationException("No restorable game state");
+            if (d.Kind == DecisionKind.CardReward)
+            {
+                // The live reward picker has already consumed RNG. The game checkpoint precedes that draw.
+                save = OfflineSimulation.LastCombatSave(save)
+                    ?? throw new InvalidOperationException("No matching post-combat checkpoint; offline card reward cannot be reconstructed");
+            }
+            string option = Labels.Of(d, index);
+            double? pwin = Num(AskReply?["pwin"]);
+            string place = $"{d.Kind}, " + SimText("\u7b2c ", "floor ") + run!.TotalFloor;
+            string captureDir = Path.Combine(Log.Dir, "offline-snapshots");
+            Directory.CreateDirectory(captureDir);
+            string id = $"{d.Kind}-{DateTime.UtcNow:yyyyMMdd-HHmmssfff}-{Guid.NewGuid():N}";
+            string file = Path.Combine(captureDir, id + ".json");
+            var snapshot = new JsonObject
+            {
+                ["format"] = "spire-advisor-offline-snapshot-v1",
+                ["game_version"] = "v0.115.0",
+                ["captured_at_utc"] = DateTime.UtcNow.ToString("O"),
+                ["save_json"] = save,
+                ["replay_actions"] = new JsonArray(),
+                ["expected_obs_hash"] = hash.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["expected_kind"] = (int)d.Kind,
+                ["expected_n_actions"] = d.Actions.Count,
+                ["obs_b64"] = Convert.ToBase64String(obs),
+                ["virtual_action"] = index,
+                ["virtual_action_label"] = option,
+                ["capture_location"] = place,
+                ["initial_pwin"] = pwin.HasValue ? JsonValue.Create(pwin.Value) : null,
+            };
+            File.WriteAllText(file + ".tmp", snapshot.ToJsonString());
+            File.Move(file + ".tmp", file);
+            OfflineBranch branch = new(serial, index, option, $"{place}\n{option}\n{id}");
+            branch.Task = OfflineSimulation.Start(file, index, Labels.NormalizeCharacterId(run.Players[0].Character.Id.Entry),
+                onProgress: progress => branch.Progress = progress);
+            _offlineBranches.Add(branch);
+            _nextOfflineRefresh = 0;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Offline simulation start failed: " + ex.Message);
+            _offlineBranches.Add(new OfflineBranch(serial, index,
+                (uint)index < (uint)_shownLabels.Count ? _shownLabels[index] : "#"+index, "")
+            {
+                Outcome = SimText("\u672a\u542f\u52a8", "Not started"),
+                Details = ex.Message,
+            });
+            _nextOfflineRefresh = 0;
+        }
+    }
+
+    private void TickWinPreview(bool soloRun, double now)
+    {
+        if (_previewSeenSerial != _serial)
+        {
+            _previewSeenSerial = _serial;
+            _previewAfterMs = now + 400;
+        }
+        if (_previewJob?.IsCompleted == true)
+        {
+            try
+            {
+                JsonObject result = _previewJob.GetAwaiter().GetResult();
+                if (_previewRequestedSerial == _serial && _shownState == ScanState.Ask && !_shownMapPeek
+                    && result["preview"] is JsonObject predictions)
+                {
+                    bool exact = result["live_hash_match"]?.GetValue<bool>() == true;
+                    _previewText.Clear();
+                    foreach (var pair in predictions)
+                    {
+                        if (!int.TryParse(pair.Key, out int action) || (uint)action >= (uint)_shownActions.Count
+                            || Num(pair.Value?["after"]) is not double after
+                            || !double.IsFinite(after) || after < 0 || after > 1) continue;
+                        _previewText[action] = (exact ? "" : "~")
+                            + (after * 100).ToString("0.0", System.Globalization.CultureInfo.CurrentCulture) + "%";
+                    }
+                    _previewResultSerial = _serial;
+                    _lastMarked = -1;
+                    Render();
+                }
+            }
+            catch (Exception ex)
+            {
+                string reason = OfflineSimulation.FailureDetail(ex);
+                Log.Info("No offline win preview: " + reason);
+                if (!reason.StartsWith("restore alignment refused:", StringComparison.Ordinal))
+                    RecheckOfflineHost();
+            }
+            finally { _previewJob = null; }
+        }
+
+        if (!soloRun || _previewJob != null || _previewRequestedSerial == _serial
+            || now < _previewAfterMs || _shownState != ScanState.Ask || _shownMapPeek
+            || _settings.Visible || _shownActions.Count is < 2 or > 12) return;
+
+        RunManager? rm = RunManager.Instance;
+        RunState? run = rm?.DebugOnlyGetState();
+        if (!OfflineChoiceReady(run)) return;
+        _previewRequestedSerial = _serial;
+        try
+        {
+            ScanResult scan = _scanner.Scan();
+            Decision d = scan.Decision;
+            if (scan.State != ScanState.Ask || scan.MapPeek || d.Kind != _shownKind) return;
+            byte[] obs = _frames.Encode(d, _scanner.Episode, 0, 0);
+            ulong hash = FrameSource.ContentHash(obs);
+            if (hash == 0 || hash != _lastHash) return;
+            var finished = d.Kind == DecisionKind.CardReward ? run!.CurrentRoom : null;
+            string? save = JsonSerializer.Serialize(rm!.ToSave(finished),
+                JsonSerializationUtility.GetTypeInfo<SerializableRun>());
+            if (finished != null) save = OfflineSimulation.LastCombatSave(save);
+            if (string.IsNullOrEmpty(save) || save == "null") return;
+            var indices = new JsonArray();
+            for (int i = 0; i < d.Actions.Count; i++)
+                if (d.Actions[i].Verb is Verb.ChooseOption or Verb.PickOfferCard) indices.Add(i);
+            if (indices.Count == 0) return;
+            var snapshot = new JsonObject
+            {
+                ["format"] = "spire-advisor-offline-snapshot-v1",
+                ["save_json"] = save,
+                ["replay_actions"] = new JsonArray(),
+                ["expected_obs_hash"] = hash.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["expected_kind"] = (int)d.Kind,
+                ["expected_n_actions"] = d.Actions.Count,
+                ["obs_b64"] = Convert.ToBase64String(obs),
+                ["preview_actions"] = indices,
+            };
+            string dir = Path.Combine(Log.Dir, "offline-preview-temp");
+            Directory.CreateDirectory(dir);
+            string file = Path.Combine(dir, Guid.NewGuid().ToString("N") + ".json");
+            File.WriteAllText(file, snapshot.ToJsonString());
+            _previewJob = OfflineSimulation.Preview(file, Labels.NormalizeCharacterId(run!.Players[0].Character.Id.Entry));
+        }
+        catch (Exception ex)
+        {
+            Log.Info("Could not start offline win preview: " + ex.Message);
+        }
+    }
+
+    private void TickOfflineSimulation(bool soloRun, double now)
+    {
+        _offlineProbe ??= OfflineSimulation.Probe();
+        _hud.SetSnapshotAvailable(OfflineHostReady);
+        var run = soloRun ? RunManager.Instance?.DebugOnlyGetState() : null;
+        SyncOfflineRun(run);
+        bool candidate = soloRun && !_settings.Visible && _lastHash != 0 && OfflineChoiceReady(run);
+        if (!candidate)
+        {
+            _simulationOverlay.HideChoices();
+            _offlineAnchorSerial = -1;
+        }
+
+        if (now >= _nextOfflineRefresh || (candidate && _offlineAnchorSerial != _serial))
+        {
+            _nextOfflineRefresh = now + 250;
+            _offlineAnchorSerial = candidate ? _serial : -1;
+            _offlineRows.Clear();
+            foreach (OfflineBranch branch in _offlineBranches)
+            {
+                if (branch.Task?.IsCompleted == true)
+                {
+                    try
+                    {
+                        JsonObject report = branch.Task.GetAwaiter().GetResult();
+                        bool exact = report["live_hash_match"]?.GetValue<bool>() == true;
+                        JsonNode result = report["branches"]![0]!;
+                        string? status = result["status"]?.GetValue<string>();
+                        string outcome = status == "run_won" ? SimText("\u901a\u5173", "Won")
+                            : status == "wiped" ? SimText("\u5931\u8d25", "Lost")
+                            : SimText("\u672a\u5b8c\u6210", "Incomplete");
+                        branch.Outcome = $"{FloorLabel(result["floor_after"]?.GetValue<int>())}  {outcome}".Trim();
+                        branch.Details = $"{branch.Context}\n{branch.Outcome} · {result["wall_seconds"]} s";
+                        if (!exact)
+                            branch.Details += "\nDiagnostic only: restored observation differs from the live observation.";
+                        if (Num(result["first_next_decision_pwin"]) is double after && double.IsFinite(after))
+                            branch.Details += "\n" + SimText("\u9009\u540e\u6a21\u578b\u4f30\u8ba1\uff1a", "After-choice model estimate: ") + after.ToString("P1");
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Warn("Offline simulation failed: " + ex);
+                        bool alignment = ex.Message.Contains("restore alignment refused:", StringComparison.Ordinal);
+                        branch.Outcome = alignment
+                            ? SimText("\u5c40\u9762\u4e0d\u5339\u914d", "Snapshot mismatch")
+                            : SimText("\u6a21\u62df\u51fa\u9519", "Simulation error");
+                        string reason = OfflineSimulation.FailureDetail(ex);
+                        if (reason.Length > 500) reason = reason[..500];
+                        branch.Details = branch.Context + "\n" + reason;
+                        if (!alignment && OfflineHostReady) RecheckOfflineHost();
+                    }
+                    finally { branch.Task = null; }
+                }
+                OfflineSimulation.Progress? progress = branch.Progress;
+                string state = branch.Outcome ?? (progress == null
+                    ? SimText("\u542f\u52a8\u4e2d", "Starting")
+                    : SimText($"\u7b2c {progress.Act} \u5e55 · ", $"Act {progress.Act} · ")
+                        + FloorLabel(progress.Floor));
+                string detail = branch.Details ?? branch.Context;
+                if (branch.Task != null && progress != null)
+                    detail += "\n" + SimText($"\u5df2\u6a21\u62df {progress.Decisions} \u6b21\u51b3\u7b56", $"{progress.Decisions} simulated decisions");
+                _offlineRows.Add(new SimulationOverlay.Row(branch.Choice, state, detail, branch.Task != null));
+            }
+            _simulationOverlay.SetRows(_offlineRows);
+            _offlineAnchors.Clear();
+            if (candidate)
+            {
+                for (int i = 0; i < _shownActions.Count; i++)
+                {
+                    var action = _shownActions[i];
+                    UiLocator.Find(_shownKind, action, _shownSelKind, _shownPicked, _shownSelection, _offlineTargets);
+                    foreach (UiTarget target in _offlineTargets)
+                    {
+                        if (target.Role != 0) continue;
+                        bool supported = action.Verb is Verb.ChooseOption or Verb.PickOfferCard;
+                        bool running = supported && _offlineBranches.Exists(b => b.Serial == _serial && b.Action == i && b.Task != null);
+                        _offlineAnchors.Add(new SimulationOverlay.Anchor(target.Node, supported ? i : -1, running));
+                        break;
+                    }
+                }
+            }
+            _simulationOverlay.SetChoices(_offlineAnchorSerial, _offlineAnchors);
+        }
+        _simulationOverlay.Update(soloRun && !_settings.Visible, candidate);
+    }
+
+    private static string FloorLabel(int? floor) =>
+        floor is >= 0 ? SimText($"\u7b2c {floor} \u5c42", $"Floor {floor}") : "";
+
     private void ExportOfflineSnapshot()
     {
         string Message(string zh, string en) => Labels.Chinese ? zh : en;
@@ -1685,6 +2045,7 @@ public sealed class AdvisorLoop : IDisposable
     {
         UpdateHeaderModel();
         UpdateMismatchWarning();
+
         if (_shownState is ScanState.NoRun or ScanState.Multiplayer)
         {
             return;
@@ -1741,6 +2102,7 @@ public sealed class AdvisorLoop : IDisposable
         // Collapse identical actions (e.g. duplicate cards in hand) while STRICTLY preserving the server's
         // single-action policy order (firstOrder) so HUD Top-1, gold highlight, F9 AssistTop, and F10 AutoPlay
         // ALWAYS agree on the exact same action.
+        var preview = ActivePreview;
         List<(HudRow row, int count, int first, int firstOrder)> merged = new List<(HudRow, int, int, int)>();
         for (int i = 0; i < acts.Count; i++)
         {
@@ -1757,7 +2119,9 @@ public sealed class AdvisorLoop : IDisposable
                 merged[k] = (r0, merged[k].count + 1, merged[k].first, merged[k].firstOrder);
                 continue;
             }
-            merged.Add((new HudRow { Text = text, Prob = prob, DeltaLogit = delta, Banned = banned }, 1, row, i));
+            string? estimate = preview != null && preview.TryGetValue(row, out string? label) ? label : null;
+            merged.Add((new HudRow { Text = text, Prob = prob, DeltaLogit = delta, Banned = banned,
+                WinPreview = estimate }, 1, row, i));
         }
         merged.Sort((x, y) =>
             x.row.Banned != y.row.Banned ? x.row.Banned.CompareTo(y.row.Banned) :
@@ -1812,7 +2176,7 @@ public sealed class AdvisorLoop : IDisposable
             return;
         }
         _nextResolve = now + 400;
-        _marks.Set(_shownKind, _shownActions, _shownSelKind, _shownPicked, _shownSelection, _ranked, _shownState == ScanState.Auto);
+        _marks.Set(_shownKind, _shownActions, _shownSelKind, _shownPicked, _shownSelection, _ranked, _shownState == ScanState.Auto, ActivePreview);
     }
 
     private void MarkOnGameUi(IReadOnlyList<(HudRow row, int count, int first, int firstOrder)> merged)
@@ -1833,8 +2197,7 @@ public sealed class AdvisorLoop : IDisposable
         }
         else
         {
-            int maxMarks = _cfg.HighlightTopK;
-            for (int i = 0; i < merged.Count && ranked.Count < maxMarks; i++)
+            for (int i = 0; i < merged.Count && ranked.Count < _cfg.HighlightTopK; i++)
             {
                 if (!merged[i].row.Banned)
                 {
@@ -1842,7 +2205,7 @@ public sealed class AdvisorLoop : IDisposable
                 }
             }
         }
-        _marks.Set(_shownKind, _shownActions, _shownSelKind, _shownPicked, _shownSelection, ranked, _shownState == ScanState.Auto);
+        _marks.Set(_shownKind, _shownActions, _shownSelKind, _shownPicked, _shownSelection, ranked, _shownState == ScanState.Auto, ActivePreview);
     }
 
     private static double? Num(JsonNode? n) => n == null || n.GetValueKind() == System.Text.Json.JsonValueKind.Null ? null : (double)n;
